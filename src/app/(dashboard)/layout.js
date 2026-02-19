@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useApp } from '@/lib/store';
@@ -58,9 +58,100 @@ const adminNavItems = [
   { href: '/settings', icon: <Settings size={20} />, label: 'Settings' },
 ];
 
-export default function DashboardLayout({ children }) {
+function Sidebar({ mobileOpen, setMobileOpen }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const { state, dispatch } = useApp();
+  const userName = state.user?.name || 'User';
+  const userInitials = userName.split(' ').map(n => n[0]).join('').toUpperCase() || 'U';
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      dispatch({ type: 'LOGOUT' });
+      router.push('/login');
+      router.refresh();
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
+  };
+
+  return (
+    <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
+      <div className="sidebar-header">
+        <div className="sidebar-logo"><Zap size={20} color="white" /></div>
+        <span className="sidebar-brand">Interview<span className="text-gradient">AI</span></span>
+        <button className="btn-icon-sm btn-ghost" onClick={() => setMobileOpen(false)} style={{ marginLeft: 'auto', display: 'none' }}>
+          <X size={18} />
+        </button>
+      </div>
+
+      <nav className="sidebar-nav">
+        {(state.user?.role === 'admin' ? adminNavItems : navItems).map((item, i) => {
+          if (item.section) {
+            return (
+              <div key={i} className="sidebar-section">
+                <span className="sidebar-section-title">{item.section}</span>
+              </div>
+            );
+          }
+          
+          // Handle tab-based active state
+          const currentTab = searchParams.get('tab');
+          let isActive = false;
+          let finalHref = item.href;
+          
+          if (item.tab) {
+            finalHref = `${item.href}?tab=${item.tab}`;
+            isActive = pathname === item.href && currentTab === item.tab;
+          } else {
+            // If it's a base link (like /admin), only active if NO tab is selected (or default)
+            isActive = pathname === item.href && !currentTab && !item.tab;
+            // Allow /admin to match nested paths too if needed, but for now exact match + no tab
+            if (item.href === '/admin' && pathname === '/admin' && !currentTab) isActive = true;
+          }
+
+          return (
+            <Link
+              key={item.href + '-' + i}
+              href={finalHref}
+              className={`nav-item ${isActive ? 'active' : ''}`}
+              onClick={(e) => {
+                if (typeof window !== 'undefined' && window.__interviewActive) {
+                  e.preventDefault();
+                  alert('⚠️ You cannot navigate away during an active interview. Please finish or end the session first.');
+                  return;
+                }
+                setMobileOpen(false);
+              }}
+            >
+              <span className="nav-item-icon">{item.icon}</span>
+              <span>{item.label}</span>
+              {item.badge && <span className={`badge ${item.badge === 'ADMIN' ? 'badge-danger' : 'badge-warning'}`} style={{ fontSize: '0.55rem', padding: '1px 6px', marginLeft: 'auto' }}>{item.badge}</span>}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="sidebar-footer">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div className="avatar avatar-sm">{userInitials}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '0.875rem', fontWeight: 600 }} className="truncate">{userName}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }} className="truncate">
+              {state.user?.role === 'admin' ? '🛡️ Administrator' : `Level ${state.user.level}`}
+            </div>
+          </div>
+          <button onClick={handleLogout} style={{ color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><LogOut size={16} /></button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+export default function DashboardLayout({ children }) {
+  const pathname = usePathname();
   const router = useRouter();
   const { state, dispatch } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -111,17 +202,6 @@ export default function DashboardLayout({ children }) {
     return () => clearInterval(interval);
   }, [isAdmin]);
 
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-      dispatch({ type: 'LOGOUT' });
-      router.push('/login');
-      router.refresh();
-    } catch (err) {
-      console.error('Logout error:', err);
-    }
-  };
-
   if (state.loading) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
@@ -136,75 +216,9 @@ export default function DashboardLayout({ children }) {
       <SplineBackground />
 
       {/* Sidebar */}
-      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
-        <div className="sidebar-header">
-          <div className="sidebar-logo"><Zap size={20} color="white" /></div>
-          <span className="sidebar-brand">Interview<span className="text-gradient">AI</span></span>
-          <button className="btn-icon-sm btn-ghost" onClick={() => setMobileOpen(false)} style={{ marginLeft: 'auto', display: 'none' }}>
-            <X size={18} />
-          </button>
-        </div>
-
-        <nav className="sidebar-nav">
-          {(state.user?.role === 'admin' ? adminNavItems : navItems).map((item, i) => {
-            if (item.section) {
-              return (
-                <div key={i} className="sidebar-section">
-                  <span className="sidebar-section-title">{item.section}</span>
-                </div>
-              );
-            }
-            
-            // Handle tab-based active state
-            const currentTab = searchParams.get('tab');
-            let isActive = false;
-            let finalHref = item.href;
-            
-            if (item.tab) {
-              finalHref = `${item.href}?tab=${item.tab}`;
-              isActive = pathname === item.href && currentTab === item.tab;
-            } else {
-              // If it's a base link (like /admin), only active if NO tab is selected (or default)
-              isActive = pathname === item.href && !currentTab && !item.tab;
-              // Allow /admin to match nested paths too if needed, but for now exact match + no tab
-              if (item.href === '/admin' && pathname === '/admin' && !currentTab) isActive = true;
-            }
-
-            return (
-              <Link
-                key={item.href + '-' + i}
-                href={finalHref}
-                className={`nav-item ${isActive ? 'active' : ''}`}
-                onClick={(e) => {
-                  if (typeof window !== 'undefined' && window.__interviewActive) {
-                    e.preventDefault();
-                    alert('⚠️ You cannot navigate away during an active interview. Please finish or end the session first.');
-                    return;
-                  }
-                  setMobileOpen(false);
-                }}
-              >
-                <span className="nav-item-icon">{item.icon}</span>
-                <span>{item.label}</span>
-                {item.badge && <span className={`badge ${item.badge === 'ADMIN' ? 'badge-danger' : 'badge-warning'}`} style={{ fontSize: '0.55rem', padding: '1px 6px', marginLeft: 'auto' }}>{item.badge}</span>}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-footer">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <div className="avatar avatar-sm">{userInitials}</div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: '0.875rem', fontWeight: 600 }} className="truncate">{userName}</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }} className="truncate">
-                {state.user?.role === 'admin' ? '🛡️ Administrator' : `Level ${state.user.level}`}
-              </div>
-            </div>
-            <button onClick={handleLogout} style={{ color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}><LogOut size={16} /></button>
-          </div>
-        </div>
-      </aside>
+      <Suspense fallback={<aside className="sidebar" style={{ width: 260, background: 'var(--bg-secondary)' }} />}>
+        <Sidebar mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
+      </Suspense>
 
       {/* Main Content */}
       <div className="main-content" style={{ flex: 1 }}>

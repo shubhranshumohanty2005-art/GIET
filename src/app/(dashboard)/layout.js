@@ -300,7 +300,9 @@ export default function DashboardLayout({ children }) {
 
         {/* Page Content */}
         <main className="page-content">
-          {children}
+          <Suspense fallback={<div className="loading-spinner" style={{ margin: '2rem auto' }} />}>
+            {children}
+          </Suspense>
         </main>
       </div>
 
